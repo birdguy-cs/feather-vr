@@ -99,7 +99,7 @@ impl ApplicationHandler for WindowApp {
         );
 
         // WGPU
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
 
         let surface = instance.create_surface(window.clone()).unwrap();
 
@@ -108,6 +108,7 @@ impl ApplicationHandler for WindowApp {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             }),
         )
         .expect("Failed to find an appropriate adapter");
@@ -145,6 +146,7 @@ impl ApplicationHandler for WindowApp {
             alpha_mode: capabilities.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
+            color_space: wgpu::SurfaceColorSpace::Auto,
         };
 
         surface.configure(&device, &config);
@@ -195,7 +197,7 @@ impl ApplicationHandler for WindowApp {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Window Blit Pipeline Layout"),
 
-                bind_group_layouts: &[&blit_bind_group_layout],
+                bind_group_layouts: &[Some(&blit_bind_group_layout)],
 
                 immediate_size: 0,
             });
@@ -377,27 +379,18 @@ impl ApplicationHandler for WindowApp {
 
                     // Get window surface texture
                     let frame = match state._surface.get_current_texture() {
-                        Ok(frame) => frame,
-
-                        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                            state
-                                ._surface
-                                .configure(&state._device, &state._config);
-
+                        wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+                        wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                            state._surface.configure(&state._device, &state._config);
+                            frame
+                        }
+                        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                            state._surface.configure(&state._device, &state._config);
                             continue;
                         }
-
-                        Err(wgpu::SurfaceError::OutOfMemory) => {
-                            popup_panic!("Window surface ran out of memory");
-                        }
-
-                        Err(wgpu::SurfaceError::Timeout) => {
-                            continue;
-                        }
-
-                        Err(wgpu::SurfaceError::Other) => {
-                            continue;
-                        }
+                        wgpu::CurrentSurfaceTexture::Timeout
+                        | wgpu::CurrentSurfaceTexture::Occluded
+                        | wgpu::CurrentSurfaceTexture::Validation => continue,
                     };
 
                     let surface_view =
@@ -514,7 +507,7 @@ impl ApplicationHandler for WindowApp {
                         ._queue
                         .submit(Some(encoder.finish()));
 
-                    frame.present();
+                    state._queue.present(frame);
                 }
 
                 WindowCommand::Close => {

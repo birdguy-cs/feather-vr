@@ -341,7 +341,7 @@ fn create_render_pipeline(
 
     let pipeline_layout = wgpu_device.create_pipeline_layout(&PipelineLayoutDescriptor {
         label: None,
-        bind_group_layouts: &[uniform_layout, material_layout],
+        bind_group_layouts: &[Some(uniform_layout), Some(material_layout)],
         immediate_size: 0,
     });
 
@@ -351,7 +351,7 @@ fn create_render_pipeline(
         vertex: VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[crate::models::Vertex::desc()],
+            buffers: &[Some(crate::models::Vertex::desc())],
             compilation_options: Default::default(),
         },
         fragment: Some(FragmentState {
@@ -368,8 +368,8 @@ fn create_render_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -447,8 +447,7 @@ pub fn render_frame(
     let models = world.get_world();
 
     // Get the texture
-    let (source_texture, _) = &session_bundle.swapchain_textures[image_index as usize];
-
+    let (source_texture, swapchain_view) = &session_bundle.swapchain_textures[image_index as usize];
     // Set up transforms
     let rig = Affine3A::from_rotation_translation(world.player.rotation, world.player.position);
 
@@ -530,6 +529,9 @@ pub fn render_frame(
         &render_context.device,
         &render_context.render_pipeline,
         &session_bundle.multisampled_framebuffer,
+        #[cfg(target_os = "android")]
+        swapchain_view,
+        #[cfg(not(target_os = "android"))]
         &render_context.resolved_view,
         &depth_view.expect("Couldn't get the depth view"),
         &model_uniforms,
@@ -570,7 +572,7 @@ pub fn render_frame(
 
         // Extract the bytes into a clean standard Vector
         let raw_bytes = {
-            let data_view = buffer_slice.get_mapped_range();
+            let data_view = buffer_slice.get_mapped_range().expect("Failed to map staging buffer");
             data_view.to_vec()
         }; // data_view borrow safely drops here
 
@@ -603,6 +605,9 @@ fn record_command_buffer(
     device: &Device,
     render_pipeline: &RenderPipeline,
     multisampled_framebuffer: &TextureView,
+    #[cfg(target_os = "android")]
+    swapchain_view: &TextureView,
+    #[cfg(not(target_os = "android"))]
     resolved_view: &TextureView,
     depth_view: &TextureView,
     model_uniforms: &[(Buffer, BindGroup)],
@@ -632,12 +637,17 @@ fn record_command_buffer(
 
     // Render the MSAA framebuffer and resolve into our own texture.
     {
+        #[cfg(target_os = "android")]
+        let resolve_target = swapchain_view;
+        #[cfg(not(target_os = "android"))]
+        let resolve_target = resolved_view;
+
         let attachment = RenderPassColorAttachment {
             view: multisampled_framebuffer,
             depth_slice: None,
 
             // Don't resolve directly into OpenXR.
-            resolve_target: Some(resolved_view),
+            resolve_target: Some(resolve_target),
 
             ops: Operations { // Sky colour
                 load: LoadOp::Clear(Color::BLACK),
@@ -704,6 +714,7 @@ fn record_command_buffer(
     }
 
     // Copy resolved stereo texture to OpenXR swapchain
+    #[cfg(not(target_os = "android"))]
     encoder.copy_texture_to_texture(
         wgpu::TexelCopyTextureInfo {
             texture: resolved_texture,
@@ -790,7 +801,8 @@ fn write_uniform_buffer(
 
     buffer
         .slice(..)
-        .get_mapped_range_mut()[..contents.len()]
+        .get_mapped_range_mut()
+        .expect("Failed to map uniform buffer")
         .copy_from_slice(contents);
 
     buffer.unmap();

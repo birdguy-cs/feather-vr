@@ -6,8 +6,8 @@ edition = "2024"
 [dependencies]
 glam = { version = "0.33.5", features = ["bytemuck"] }
 rapier3d = "0.35.2"
-wgpu = "28"
-indite = { git = "https://github.com/celphase/indite" }
+wgpu = "30"
+indite = { git = "https://github.com/birdguy-cs/indite" }
 ctrlc = "3.5.2"
 anyhow = "1.0.104"
 bytemuck = "1.25.2"
@@ -18,7 +18,7 @@ futures-intrusive = "0.5.0"
 image = "0.25.10"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-openxr = { version = "0.21", features = ["static"] }
+openxr = { version = "0.22", features = ["static"] }
 msgbox = "0.7.0"
 winit = "0.30.13"
 
@@ -39,7 +39,7 @@ key_alias = "androiddebugkey"
 key_password = "android"
 
 [target.'cfg(target_os = "android")'.dependencies]
-openxr = { version = "0.21", features = ["loaded"] }
+openxr = { version = "0.22", features = ["loaded"] }
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 
 [package.metadata.android]

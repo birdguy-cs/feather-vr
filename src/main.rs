@@ -17,6 +17,7 @@ type AppHandle = android_activity::AndroidApp;
 #[cfg(not(target_os = "android"))]
 type AppHandle = ();
 
+use openxr::PlatformInfo;
 use world::World;
 
 use std::{
@@ -53,20 +54,21 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
     #[cfg(target_os = "android")]
     let ctrlc_request_exit = Arc::new(AtomicBool::new(false));
 
-    #[cfg(not(target_os = "android"))]
-    let xr_entry = openxr::Entry::linked();
+    // Platform info shii
     #[cfg(target_os = "android")]
-    let xr_entry = unsafe { openxr::Entry::load() }
+    let platform_info = unsafe {
+        openxr::AndroidPlatformInfo::new(app.vm_as_ptr(), app.activity_as_ptr())
+    };
+    #[cfg(not(target_os = "android"))]
+    let platform_info = ();
+
+    #[cfg(not(target_os = "android"))]
+    let xr_entry = openxr::Entry::linked(&platform_info).unwrap();
+    #[cfg(target_os = "android")]
+    let xr_entry = unsafe { openxr::Entry::load(&platform_info) }
         .expect("Couldn't load libopenxr_loader.so");
 
-    #[cfg(target_os = "android")]
-    if let Err(e) = xr_entry.initialize_android_loader() {
-        popup_error!("Failed to initialize OpenXR Android loader: {:?}", e);
-        // Return an Err variant to match your function signature!
-        return Err(anyhow::anyhow!("Android loader failed: {:?}", e).into());
-    }
-
-    let xr_instance = create_openxr_instance(&xr_entry)?;
+    let xr_instance = create_openxr_instance(&xr_entry, &platform_info)?;
     let _debug_utils = indite::DebugUtils::new(&xr_entry, &xr_instance);
 
     // Request a form factor from the device (HMD, Handheld, etc.)
@@ -162,7 +164,7 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
     Ok(())
 }
 
-fn create_openxr_instance(xr_entry: &openxr::Entry) -> Result<openxr::Instance, Error> {
+fn create_openxr_instance(xr_entry: &openxr::Entry, platform_info: &dyn openxr::PlatformInfo) -> Result<openxr::Instance, Error> {
     // OpenXR will fail to initialize if we ask for an extension that OpenXR can't provide! So we
     // need to check all our extensions before initializing OpenXR with them. Note that even if the
     // extension is present, it's still possible you may not be able to use it. For example: the
@@ -212,6 +214,7 @@ fn create_openxr_instance(xr_entry: &openxr::Entry) -> Result<openxr::Instance, 
             },
             &enabled_extensions,
             &[],
+            platform_info,
         )
         .unwrap();
     let instance_props = xr_instance.properties().unwrap();
@@ -298,6 +301,7 @@ fn handle_instance_events(
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
+    unsafe { std::env::set_var("RUST_BACKTRACE", "1"); }
     if let Err(e) = run(app) {
         eprintln!("Game crashed: {e:?}");
     }
