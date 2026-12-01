@@ -1,6 +1,4 @@
 #![windows_subsystem = "windows"]
-// TODO: Figure out how to compile and get this game running on Android OpenXR
-// TODO: Clean up android specific changes
 
 mod actions;
 mod math;
@@ -337,8 +335,3 @@ struct AndroidState { resumed: bool, has_window: bool, destroy: bool }
 
 #[cfg(target_os = "android")]
 fn main() {}
-
-// TODO: More work on openxr for android
-/*
- adb logcat *:E | grep -i "openxr\|wgpu\|rust\|VR_GAME"
-*/

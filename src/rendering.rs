@@ -1,14 +1,14 @@
 use std::{borrow::Cow, num::NonZero, sync::Arc};
 
 use anyhow::Context;
+use bytemuck::Zeroable;
 use glam::{Affine3A, Mat4, Quat, Vec2, Vec3};
-use openxr::sys::SessionActionSetsAttachInfo;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color, CommandBuffer, CommandEncoderDescriptor, Device, FragmentState, Instance, LoadOp, Operations, PipelineLayoutDescriptor, PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexState,
 };
 
 use crate::{
-    VIEW_TYPE, actions::{self, ActionSetBundle}, math, models::{Assets, Model}, session::SessionBundle, world::World,
+    VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
 };
 
 #[cfg(not(target_os = "android"))]
@@ -21,6 +21,18 @@ struct UniformData {
     model: Mat4,
     uv_scale: [f32; 4],
     colour_shift: [f32; 4],
+    light_count: u32,
+    _padding: [u32; 3],
+    lights: [Light; 64],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Light {
+    pub position: [f32; 3],
+    pub radius: f32,
+    pub colour: [f32; 3],
+    pub brightness: f32,
 }
 
 pub struct RenderContext {
@@ -210,7 +222,7 @@ fn create_uniform_layout(device: &Device) -> BindGroupLayout {
     let size = std::mem::size_of::<UniformData>();
     let transforms = BindGroupLayoutEntry {
         binding: 0,
-        visibility: ShaderStages::VERTEX,
+        visibility: ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
         ty: BindingType::Buffer {
             ty: BufferBindingType::Uniform,
             has_dynamic_offset: false,
@@ -493,12 +505,16 @@ pub fn render_frame(
             model.position,
         );
 
+        let lighting: Vec<Light> = world.lighting.iter().map(|(_, s)| s).copied().collect();
+
         write_uniform_buffer(
             &buffer,
             &world_views,
             model_matrix,
             model.uv_scale,
             model.colour_shift,
+            head_pos,
+            &lighting,
         );
 
         model_uniforms.push((buffer, bind_group));
@@ -752,16 +768,23 @@ fn write_uniform_buffer(
     model: Mat4,
     uv_scale: Vec2,
     colour_shift: Vec3,
+    camera_pos: Vec3,
+    lights: &Vec<Light>,
 ) {
-    let data = UniformData {
+    let mut data = UniformData {
         matrices: [
             math::matrix_from_view(&xr_views[0]),
             math::matrix_from_view(&xr_views[1]),
         ],
         model,
         uv_scale: [uv_scale.x, uv_scale.y, 0.0, 0.0],
+        light_count: 0,
+        _padding: [0; 3],
+        lights: [Light::zeroed(); 64],
         colour_shift: [colour_shift.x, colour_shift.y, colour_shift.z, 0.0],
     };
+
+    fill_closest_lights(&mut data, &lights, camera_pos);
 
     let contents = bytemuck::bytes_of(&data);
 
@@ -820,4 +843,19 @@ fn end_frame(
             &[&layer],
         )
         .unwrap();
+}
+
+fn fill_closest_lights(data: &mut UniformData, lights: &[Light], point: Vec3) {
+    let mut sorted: Vec<&Light> = lights.iter().collect();
+    sorted.sort_by(|a, b| {
+        let da = Vec3::from(a.position).distance_squared(point);
+        let db = Vec3::from(b.position).distance_squared(point);
+        da.total_cmp(&db)
+    });
+
+    let n = sorted.len().min(64);
+    for i in 0..n {
+        data.lights[i] = *sorted[i];
+    }
+    data.light_count = n as u32;
 }

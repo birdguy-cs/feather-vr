@@ -4,7 +4,7 @@ use openxr::{Session, Vulkan};
 use wgpu::{BindGroup, Device};
 use std::time::Instant;
 
-use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::Player};
+use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::Player, rendering::Light};
 
 pub struct GameObject {
     pub model: Model,
@@ -33,6 +33,8 @@ pub struct World {
     headset_on_last: bool,
     pub player: Player,
     pub actions: ActionSetBundle,
+    pub lighting: Vec<(u32, Light)>,
+    time: f32,
     world_objects: Vec<GameObject>,
     last_tick: Instant,
 }
@@ -50,6 +52,7 @@ impl World {
 
         let mut physics_manager = PhysicsManager::new();
         let mut world_objects = Vec::new();
+        let mut lighting = Vec::new();
 
         sphere.scale = Vec3::new(0.5, 0.5, 0.5);
         sphere.position = Vec3::new(0.0, 20.0, 0.0);
@@ -59,6 +62,7 @@ impl World {
         test_model.position = Vec3::new(0.0, 2.0, 5.0);
 
         let test_sphere = GameObject::new(sphere.clone(), &mut physics_manager, false);
+        let test_sphere2 = GameObject::new(sphere.clone(), &mut physics_manager, false);
         let test_object = GameObject::new(test_model.clone(), &mut physics_manager, true);
 
         // Hands
@@ -74,8 +78,11 @@ impl World {
         let ground = GameObject::new(ground_cube, &mut physics_manager, true);
 
         world_objects.push(test_sphere);
+        world_objects.push(test_sphere2);
         world_objects.push(test_object);
         world_objects.push(ground);
+
+        lighting.push((0, Light { position: [0.0, 5.0, 0.0], colour: [0.0, 0.0, 1.0], radius: 10.0, brightness: 100.0}));
 
         let world = World {
             physics_manager,
@@ -85,7 +92,9 @@ impl World {
             headset_on_last: true,
             player: Player::new(left_hand, right_hand),
             actions,
+            lighting,
             world_objects,
+            time: 0.0,
             last_tick: Instant::now(),
         };
 
@@ -97,6 +106,13 @@ impl World {
         let now = Instant::now();
         let delta = (now - self.last_tick).as_secs_f32();
         self.last_tick = now;
+
+        self.time += delta;
+
+        // The light is gay
+        if let Some((_, light)) = self.lighting.iter_mut().find(|(id, _)| *id == 0) {
+            light.colour = rainbow(self.time);
+        }
 
         if self.hands.left_controls.touchpad { self.actions.rumble(session, true,  40.0,  40); }
         if self.hands.right_controls.touchpad { self.actions.rumble(session, false, 40.0, 40); }
@@ -131,4 +147,14 @@ impl World {
 
         world
     }
+}
+
+fn rainbow(t: f32) -> [f32; 3] {
+    use std::f32::consts::TAU;
+
+    [
+        0.5 + 0.5 * t.sin(),
+        0.5 + 0.5 * (t + TAU / 3.0).sin(),        // 120°
+        0.5 + 0.5 * (t + 2.0 * TAU / 3.0).sin(),  // 240°
+    ]
 }
