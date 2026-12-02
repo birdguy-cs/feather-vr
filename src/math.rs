@@ -1,5 +1,7 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 
+use crate::rendering::{FAR, NEAR};
+
 pub fn matrix_from_view(view: &openxr::View) -> Mat4 {
     let (translation, rotation) = openxr_pose_to_glam(&view.pose);
     let view_matrix = Affine3A::from_rotation_translation(rotation, translation).inverse();
@@ -33,8 +35,8 @@ fn openxr_pose_to_glam(pose: &openxr::Posef) -> (Vec3, Quat) {
 }
 
 fn openxr_projection_to_glam(view: &openxr::View) -> Mat4 {
-    let z_near = 0.1;
-    let z_far = 100.0;
+    let z_near = NEAR;
+    let z_far = FAR;
 
     let left = convert_angle(view.fov.angle_left, z_near);
     let right = convert_angle(view.fov.angle_right, z_near);

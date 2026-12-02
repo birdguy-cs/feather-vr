@@ -12,7 +12,7 @@ To use my game engine in another project you first need to set up Cargo.toml you
 feather-vr = { git = "https://github.com/birdguy-cs/feather-vr" }
 ```
 
-One little thing to note though is currently the player and all their controlls are handled by the engine will be fixed later tho
+One little thing to note though is majority of things in the engine is owned by the engine so player and world are created and owned by the engine you have to modify them for your purpose in the game.
 
 # Building the example
 

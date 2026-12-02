@@ -1,8 +1,16 @@
+mod player;
+use crate::player::*;
+
 use feather_vr::prelude::*;
 
 struct MyGame;
 
 impl Game for MyGame {
+    // Player origin, height, radius
+    fn player_stats(&self) -> (Vec3, f32, f32) {
+        (Vec3::new(0.0, 3.0, 0.0), 0.5, 0.1)
+    }
+
     fn name(&self) -> &str {
         "Example Game"
     }
@@ -17,22 +25,47 @@ impl Game for MyGame {
         let mut cube   = Model::load(&render_context.device, "cube.glb").expect("Couldn't load cube");
         let mut gun    = Model::load_bytes(&render_context.device, include_bytes!("../assets/gun.glb")).expect("Couldn't load gun");
 
+        // Test sphere and test model loading
         sphere.scale = Vec3::new(0.5, 0.5, 0.5);
         sphere.position = Vec3::new(0.0, 20.0, 0.0);
-        cube.scale = Vec3::new(100.0, 0.1, 100.0);
-        gun.scale = Vec3::new(0.05, 0.05, 0.05);
+        gun.scale = Vec3::new(0.05, 0.025, 0.05);
         gun.position = Vec3::new(0.0, 2.0, 5.0);
 
-        world.spawn(sphere.clone(), Body::Dynamic);
-        world.spawn(sphere, Body::Dynamic);
-        world.spawn(gun, Body::Static);
+        let mut sphere_ignorance = Vec::new();
 
+        sphere_ignorance.push(3);
+
+        world.spawn(sphere.clone(), Body::Dynamic, 3, sphere_ignorance.clone());
+        world.spawn(sphere, Body::Dynamic, 3, sphere_ignorance.clone());
+        world.spawn(gun, Body::Static, 0, Vec::new());
+
+        // Movement test pillars
+        cube.scale = Vec3::new(1.0, 2.0, 1.0);
+        cube.position = Vec3::new(10.0, 2.0, 2.5);
+
+        for i in 1..4 {
+            let mut step = cube.clone();
+            let h = 2.0 - i as f32 * 0.5;
+            step.scale = Vec3::new(1.0, h, 1.0);
+            step.position = Vec3::new(10.0, h, 2.5 - 1.5 * i as f32);
+            world.spawn(step, Body::Static, 0, Vec::new());
+        }
+
+        world.spawn(cube.clone(), Body::Static, 0, Vec::new());
+
+        // Ground
         let mut ground = cube;
+        ground.scale = Vec3::new(100.0, 0.1, 100.0);
+        ground.position = Vec3::ZERO;
         ground.set_mat(ground_material);
         ground.uv_scale = Vec2::new(100.0, 100.0);
-        world.spawn(ground, Body::Static);
+        world.spawn(ground, Body::Static, 0, Vec::new());
 
+        // Id = 0
         world.add_light([0.0, 5.0, 0.0], [0.0, 0.0, 1.0], 10.0, 100.0);
+
+        // Id = 1
+        world.add_light([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 10.0, 100.0);
     }
 
     fn update(&mut self, world: &mut World, session: &Session<Vulkan>) {
@@ -43,6 +76,19 @@ impl Game for MyGame {
 
         if world.hands.left_controls.touchpad { world.actions.rumble(session, true,  40.0,  40); }
         if world.hands.right_controls.touchpad { world.actions.rumble(session, false, 40.0, 40); }
+
+        if let Some((_, light)) = world.lighting.iter_mut().find(|(id, _)| *id == 1) {
+            let mut colour = [0.0, 0.0, 0.0];
+            if world.hands.right_controls.grip >= 0.5 {
+                light.position = world.player.right_hand.model.position.into();
+                let trigger = world.hands.right_controls.trigger.clamp(0.5, 1.0);
+                colour = [trigger, trigger, trigger];
+            }
+
+            light.colour = colour;
+        }
+
+        control_player(&mut world.player, &mut world.physics_manager, &world.hands, world.delta);
     }
 }
 

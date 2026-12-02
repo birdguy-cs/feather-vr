@@ -18,20 +18,43 @@ pub type AppHandle = ();
 use openxr::PlatformInfo;
 
 pub use world::{World, GameObject, Body};
+pub use player::Player;
+pub use physics_manager::PhysicsManager;
 pub use rendering::{RenderContext, Light};
 pub use models::Model;
-pub use glam::{Vec3, Vec2};
+pub use glam::{Vec3, Vec2, Quat, EulerRot};
 pub use openxr::{Session, Vulkan};
+pub use actions::*;
 
 // Game implements this and the engine owns everything and gives it to u
 pub trait Game {
+    fn player_stats(&self) -> (Vec3, f32, f32) { (Vec3::new(0.0, 3.0, 0.0), 0.5, 0.1) }    // Player origin, height, radius
     fn name(&self) -> &str { "Example Game" }
     fn init(&mut self, _world: &mut World, _render_context: &mut RenderContext) {}
     fn update(&mut self, _world: &mut World, _session: &Session<Vulkan>) {}
 }
 
 pub mod prelude {
-    pub use crate::{run, Game, World, RenderContext, Model, Vec3, Vec2, Light, GameObject, Session, Vulkan, Body, AppHandle};
+    pub use crate::{
+        run,
+        Game,
+        World,
+        RenderContext,
+        Model,
+        Vec3,
+        Vec2,
+        Quat,
+        Player,
+        Light,
+        GameObject,
+        Session,
+        Vulkan,
+        Body,
+        AppHandle,
+        PhysicsManager,
+        XRHands,
+        EulerRot,
+    };
 }
 
 use std::{
@@ -113,7 +136,8 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
     let mut session_running = false;
 
     // Create the game world and the window
-    let mut game_world = World::new(&render_context.device, actions::create_action_set(&xr_instance, &session_bundle.session));
+    let pstats = game.player_stats();
+    let mut game_world = World::new(&render_context.device, actions::create_action_set(&xr_instance, &session_bundle.session), pstats.0, (pstats.1, pstats.2));
     #[cfg(not(target_os = "android"))]
     let window: Option<window::Window> = Some(window::create_window(game.name().to_string()));
     #[cfg(target_os = "android")]
@@ -155,8 +179,8 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
             continue;
         }
 
-        game_world.tick();
         game.update(&mut game_world, &session_bundle.session);
+        game_world.tick();
 
         rendering::render_frame(
             environment_blend_mode,

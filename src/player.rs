@@ -1,70 +1,83 @@
 use glam::{Quat, Vec3};
 
-use crate::{actions::XRHands, models::Model, physics_manager::{GRAVITY, PhysicsManager, PhysicsObject}, world::GameObject};
+use crate::{PhysicsManager, XRHands, physics_manager::{self, PhysicsObject}, world::GameObject};
 
 pub struct Player {
-    pub position: Vec3,
-    pub rotation: Quat,
-    pub grounded: bool,
+    pub stage_head: (Vec3, Quat),
 
-    pub head_rotation: Quat,
-    pub head_position: Vec3,
+    pub rig_origin: Vec3,
+    pub rig_yaw: Quat,
+    pub height_and_radius: (f32, f32),
+
+    pub body: PhysicsObject,
 
     pub left_hand: GameObject,
     pub right_hand: GameObject,
 }
 
 impl Player {
-    pub fn new(left_hand: GameObject, right_hand: GameObject) -> Player {
+    pub fn new(left_hand: GameObject, right_hand: GameObject, body: PhysicsObject, height_and_radius: (f32, f32), rig_origin: Vec3) -> Player {
         Player {
-            position: Vec3::ZERO,
-            rotation: Quat::IDENTITY,
-            grounded: true,
+            stage_head: (Vec3::ZERO, Quat::IDENTITY),
 
-            head_rotation: Quat::IDENTITY,
-            head_position: Vec3::ZERO,
+            rig_origin,
+
+            rig_yaw: Quat::IDENTITY,
+
+            height_and_radius,
+
+            body,
 
             left_hand,
             right_hand,
         }
     }
 
+    pub fn capsule_half_total(&self) -> f32 {
+        self.height_and_radius.0 / 2.0
+    }
+
     pub fn to_world(&self, pos: Vec3, rot: Quat) -> (Vec3, Quat) {
-        (self.position + self.rotation * pos, self.rotation * rot)
+        (self.rig_origin + self.rig_yaw * pos, self.rig_yaw * rot)
+    }
+
+    pub fn head_world(&self) -> Vec3 {
+        self.rig_origin + self.rig_yaw * self.stage_head.0
+    }
+
+    pub fn look_yaw(&self) -> Quat {
+        self.rig_yaw * Self::fix_y_rotation(self.stage_head.1)
     }
 
     pub fn turn(&mut self, yaw_delta: f32) {
-        // Head position in world space before rotating
-        let head_world = self.position + self.rotation * self.head_position;
-    
-        // Apply yaw around world up
-        self.rotation = (Quat::from_rotation_y(-yaw_delta / 50.0) * self.rotation).normalize();
-    
-        // Move the rig so the head stays in the same world spot
-        self.position = head_world - self.rotation * self.head_position;
+        let head = self.head_world();
+        self.rig_yaw = Self::fix_y_rotation(Quat::from_rotation_y(yaw_delta) * self.rig_yaw);
+        self.rig_origin = head - self.rig_yaw * self.stage_head.0;
     }
 
-    pub fn update(&mut self, physics_manager: &mut PhysicsManager, hands: &XRHands, delta: f32) {
-        // Move first
-        self.turn(hands.right_controls.thumbstick.x);
+    fn sync_rig_to_body(&mut self, physics_manager: &PhysicsManager) {
+        let (body_pos, _) = physics_manager.get_rigid_pos_rot(self.body.rigidbody).unwrap();
+        let head = self.head_world();
 
-        let lstick = hands.left_controls.thumbstick;
-        let look = self.rotation * Quat::from_rotation_y(self.head_rotation.to_euler(glam::EulerRot::YXZ).0);
-        let forward = look * Vec3::NEG_Z;
-        let right = look * Vec3::X;
-        self.position += (forward * lstick.y + right * lstick.x) * 2.0 * delta;
+        self.rig_origin.x += body_pos.x - head.x;
+        self.rig_origin.z += body_pos.z - head.z;
+        self.rig_origin.y = body_pos.y - self.capsule_half_total();
+    }
 
-        // World-space hand poses
+    pub fn update_visuals(&mut self, physics: &PhysicsManager, hands: &XRHands) {
+        self.sync_rig_to_body(physics);
+
         let (lp, lr) = self.to_world(hands.left_position, hands.left_rotation);
         let (rp, rr) = self.to_world(hands.right_position, hands.right_rotation);
-
-        physics_manager.set_rigid_kinematic_target(lp, lr, self.left_hand.physics_object.rigidbody);
-        physics_manager.set_rigid_kinematic_target(rp, rr, self.right_hand.physics_object.rigidbody);
-
-        // Visual hands: use the tracked world pose directly (no lag)
         self.left_hand.model.position = lp;
         self.left_hand.model.rotation = lr;
         self.right_hand.model.position = rp;
         self.right_hand.model.rotation = rr;
+    }
+
+
+    pub fn fix_y_rotation(q: Quat) -> Quat {
+        let t = Quat::from_xyzw(0.0, q.y, 0.0, q.w);
+        if t.length_squared() < 1e-8 { Quat::IDENTITY } else { t.normalize() }
     }
 }

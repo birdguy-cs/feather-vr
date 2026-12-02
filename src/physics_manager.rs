@@ -1,5 +1,6 @@
 use glam::Quat;
-use rapier3d::prelude::*;
+use rapier3d::{parry::query::Ray, prelude::*};
+use wgpu::naga::MathFunction::Radians;
 
 use crate::models::Model;
 
@@ -8,6 +9,29 @@ pub static mut GRAVITY: Vector3 = Vector::new(0.0, -9.81, 0.0);
 pub struct PhysicsObject {
     pub collider: ColliderHandle,
     pub rigidbody: RigidBodyHandle,
+    pub layer: usize,
+    pub ignored_layers: Vec<usize>,
+}
+
+impl PhysicsObject {
+    pub fn interaction_groups(&self) -> InteractionGroups {
+        assert!(self.layer < 32, "Rapier supports at most 32 layers");
+
+        let membership = Group::from_bits_truncate(1u32 << self.layer);
+
+        let mut filter = Group::ALL;
+        for &l in &self.ignored_layers {
+            filter.remove(Group::from_bits_truncate(1u32 << l));
+        }
+
+        InteractionGroups::new(membership, filter, InteractionTestMode::And)
+    }
+
+    pub fn apply_layers(&self, colliders: &mut ColliderSet) {
+        if let Some(c) = colliders.get_mut(self.collider) {
+            c.set_collision_groups(self.interaction_groups());
+        }
+    }
 }
 
 pub struct PhysicsManager {
@@ -91,7 +115,79 @@ impl PhysicsManager {
         }
     }
 
-    pub fn create_new_object(&mut self, position: Vec3, rotation: Vec3, kinematic: bool, model: Model) -> PhysicsObject {
+    pub fn get_rigid_pos_rot(&self, rb: RigidBodyHandle) -> Option<(Vec3, Quat)> {
+        if let Some(rb) = self.rigid_body_set.get(rb) {
+            let pos = rb.position();
+
+            return Some((pos.translation, pos.rotation));
+        }
+
+        None
+    }
+
+    pub fn set_velocity(&mut self, handle: RigidBodyHandle, vel: Vec3) {
+        if let Some(rb) = self.rigid_body_set.get_mut(handle) {
+            rb.set_linvel(vel, true); // true = wake the body up
+        }
+    }
+
+    pub fn get_velocity(&self, handle: RigidBodyHandle) -> Vec3 {
+        self.rigid_body_set[handle].linvel().clone().into()
+    }
+
+    pub fn is_grounded(&self, obj: &PhysicsObject, half_total: f32) -> bool {
+        let rb = &self.rigid_body_set[obj.rigidbody];
+        let p = rb.translation();
+
+        // Start slightly above the capsule's bottom, cast down a bit past it
+        let start_offset = half_total - 0.05;
+        let max_dist = 0.1; // 5 cm inside + 5 cm below the bottom
+
+        let ray = Ray::new(Vector3::new(p.x, p.y - start_offset, p.z), Vector3::new(0.0, -1.0, 0.0));
+
+        let filter = QueryFilter::default()
+            .exclude_rigid_body(obj.rigidbody)          // not ourselves
+            .groups(obj.interaction_groups())           // respect layers (skips hands)
+            .exclude_sensors();
+
+        let query = self.broad_phase.as_query_pipeline(
+            self.narrow_phase.query_dispatcher(),
+            &self.rigid_body_set,
+            &self.collider_set,
+            filter,
+        );
+    
+        query.cast_ray(&ray, 0.1, true).is_some()
+    }
+
+    pub fn create_new_generic_capsule(&mut self, position: Vec3, rotation: Vec3, height_and_radius: (f32, f32), layer: usize, ignored_layers: Vec<usize>) -> PhysicsObject {
+        let rigid_body = RigidBodyBuilder::dynamic()
+            .translation(position)
+            .enabled_rotations(false, false, false)
+            .linear_damping(0.0)
+            .ccd_enabled(true)
+            .build();
+
+        let half_height = (height_and_radius.0 / 2.0 - height_and_radius.1).max(0.0);
+        let collider = ColliderBuilder::capsule_y(half_height, height_and_radius.1)
+            .friction(0.0)
+            .friction_combine_rule(CoefficientCombineRule::Min)
+            .build();
+    
+        let rigid_body_handle = self.rigid_body_set.insert(rigid_body);
+    
+        let collider_handle =
+            self.collider_set
+                .insert_with_parent(collider, rigid_body_handle, &mut self.rigid_body_set);
+
+        let object = PhysicsObject { collider: collider_handle, rigidbody: rigid_body_handle, layer, ignored_layers };
+
+        object.apply_layers(&mut self.collider_set);
+
+        object
+    }
+
+    pub fn create_new_object(&mut self, position: Vec3, rotation: Vec3, layer: usize, ignored_layers: Vec<usize>, kinematic: bool, model: Model) -> PhysicsObject {
         let rigid_body = if kinematic {
             RigidBodyBuilder::kinematic_position_based()
                 .translation(position)
@@ -150,7 +246,11 @@ impl PhysicsManager {
         let collider_handle =
             self.collider_set
                 .insert_with_parent(collider, rigid_body_handle, &mut self.rigid_body_set);
-    
-        PhysicsObject { collider: collider_handle, rigidbody: rigid_body_handle }
+
+        let object = PhysicsObject { collider: collider_handle, rigidbody: rigid_body_handle, layer, ignored_layers };
+
+        object.apply_layers(&mut self.collider_set);
+
+        object
     }
 }

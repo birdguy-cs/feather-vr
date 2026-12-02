@@ -1,3 +1,6 @@
+pub const NEAR: f32 = 0.025;
+pub const FAR: f32 = 100.0;
+
 use std::{borrow::Cow, num::NonZero, sync::Arc};
 
 use anyhow::Context;
@@ -8,7 +11,7 @@ use wgpu::{
 };
 
 use crate::{
-    VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
+    HandControls, VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
 };
 
 #[cfg(not(target_os = "android"))]
@@ -435,8 +438,7 @@ pub fn render_frame(
         let head_pos = glam::Vec3::new(p.x, p.y, p.z);
         let head_rot = glam::Quat::from_xyzw(o.x, o.y, o.z, o.w);
 
-        world.player.head_rotation = head_rot;
-        world.player.head_position = head_pos;
+        world.player.stage_head = (head_pos, head_rot);
     }
 
     // We need to ask which swapchain image to use for rendering! Which one will we get?
@@ -448,25 +450,32 @@ pub fn render_frame(
         .acquire_image()
         .unwrap();
 
-    let hand_pos = actions::get_hands(
+    let mut hand_pos = actions::get_hands(
         &session_bundle.session,
         &world.actions,
         &session_bundle.stage,
         &xr_frame_state,
     );
 
-    world.hands = hand_pos;
+    if !world.headset_on {
+        hand_pos.left_controls = HandControls::new();
+        hand_pos.right_controls = HandControls::new();
+    }
+
+    world.hands = hand_pos;        
 
     let models = world.get_world();
 
     // Get the texture
     let (source_texture, swapchain_view) = &session_bundle.swapchain_textures[image_index as usize];
-    // Set up transforms
-    let rig = Affine3A::from_rotation_translation(world.player.rotation, world.player.position);
 
-    let (left_pos, left_rot)   = to_world(&rig, world.player.rotation, world.hands.left_position,  world.hands.left_rotation);
-    let (right_pos, right_rot) = to_world(&rig, world.player.rotation, world.hands.right_position, world.hands.right_rotation);
-    let (head_pos, head_rot)   = to_world(&rig, world.player.rotation, world.player.head_position,   world.player.head_rotation);
+    // Set up transforms
+    let rig = Affine3A::from_rotation_translation(world.player.rig_yaw, world.player.rig_origin);
+    let rig_rot = world.player.rig_yaw;
+
+    let (left_pos, left_rot)   = world.player.to_world(world.hands.left_position,  world.hands.left_rotation);
+    let (right_pos, right_rot) = world.player.to_world(world.hands.right_position, world.hands.right_rotation);
+    let (head_pos, head_rot)   = world.player.to_world(world.player.stage_head.0,   world.player.stage_head.1);
 
     // Fetch the view transforms. To minimize latency, we intentionally do this *after*
     // recording commands to render the scene, i.e. at the last possible moment before
@@ -489,7 +498,7 @@ pub fn render_frame(
             let o = v.pose.orientation;
             let (wp, wr) = to_world(
                 &rig,
-                world.player.rotation,
+                rig_rot,
                 Vec3::new(p.x, p.y, p.z),
                 Quat::from_xyzw(o.x, o.y, o.z, o.w),
             );

@@ -1,8 +1,8 @@
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use wgpu::Device;
 use std::time::Instant;
 
-use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::Player, rendering::Light};
+use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Body { Dynamic, Static }
@@ -13,8 +13,8 @@ pub struct GameObject {
 }
 
 impl GameObject {
-    pub fn new(model: Model, physics_manager: &mut PhysicsManager, kinematic: bool) -> GameObject {
-        let physics_object = physics_manager.create_new_object(model.position, model.rotation.xyz(), kinematic, model.clone());
+    pub fn new(model: Model, physics_manager: &mut PhysicsManager, layer: usize, ignored_layers: Vec<usize>, kinematic: bool) -> GameObject {
+        let physics_object = physics_manager.create_new_object(model.position, model.rotation.xyz(), layer, ignored_layers, kinematic, model.clone());
 
         let go = GameObject {
             model,
@@ -38,21 +38,27 @@ pub struct World {
     pub time: f32,
     pub world_objects: Vec<GameObject>,
     pub last_tick: Instant,
+    pub delta: f32,
 }
 
 impl World {
-    pub fn new(device: &Device, actions: ActionSetBundle) -> World {
+    pub fn new(device: &Device, actions: ActionSetBundle, player_spawn: Vec3, player_height_and_rad: (f32, f32)) -> World {
         // Create the world
         let mut physics_manager = PhysicsManager::new();
 
-        let mut left_hand_model = Model::load(&device, "sphere.glb").expect("Couldn't load left hand model");
-        let mut right_hand_model = Model::load(&device, "sphere.glb").expect("Couldn't load right hand model");
+        let mut left_hand_model = Model::load(device, "sphere.glb").expect("Couldn't load left hand model");
+        let mut right_hand_model = Model::load(device, "sphere.glb").expect("Couldn't load right hand model");
 
         left_hand_model.scale = Vec3::new(0.05, 0.05, 0.05);
         right_hand_model.scale = Vec3::new(0.05, 0.05, 0.05);
 
-        let left_hand = GameObject::new(left_hand_model, &mut physics_manager, true);
-        let right_hand = GameObject::new(right_hand_model, &mut physics_manager, true);
+        let mut player_layer_ignorance = Vec::new();
+        player_layer_ignorance.push(1);
+
+        let left_hand = GameObject::new(left_hand_model, &mut physics_manager, 1, player_layer_ignorance.clone(), true);
+        let right_hand = GameObject::new(right_hand_model, &mut physics_manager, 1, player_layer_ignorance.clone(), true);
+
+        let body = physics_manager.create_new_generic_capsule(player_spawn, Vec3::ZERO, player_height_and_rad, 1, player_layer_ignorance);
 
         let world = World {
             physics_manager,
@@ -60,12 +66,13 @@ impl World {
             hands: XRHands::new(),
             headset_on: true,
             headset_on_last: true,
-            player: Player::new(left_hand, right_hand),
+            player: Player::new(left_hand, right_hand, body, player_height_and_rad, player_spawn),
             actions,
             lighting: Vec::new(),
             world_objects: Vec::new(),
             time: 0.0,
             last_tick: Instant::now(),
+            delta: 0.0,
         };
 
         world
@@ -74,14 +81,14 @@ impl World {
     pub fn tick(&mut self) {
         // Deltatime
         let now = Instant::now();
-        let delta = (now - self.last_tick).as_secs_f32();
+        self.delta = (now - self.last_tick).as_secs_f32();
         self.last_tick = now;
 
-        self.time += delta;
-
-        self.player.update(&mut self.physics_manager, &self.hands, delta);
+        self.time += self.delta;
 
         self.physics_manager.physics_tick();
+
+        self.player.update_visuals(&self.physics_manager, &self.hands);
 
         for object in self.world_objects.iter_mut() {
             let rb = &self.physics_manager.rigid_body_set[object.physics_object.rigidbody];
@@ -98,9 +105,9 @@ impl World {
         self.headset_on_last = self.headset_on;
     }
 
-    pub fn spawn(&mut self, model: Model, body: Body) -> usize {
+    pub fn spawn(&mut self, model: Model, body: Body, layer: usize, ignored_layers: Vec<usize>) -> usize {
         let kinematic = matches!(body, Body::Static);
-        let go = GameObject::new(model, &mut self.physics_manager, kinematic);
+        let go = GameObject::new(model, &mut self.physics_manager, layer, ignored_layers, kinematic);
         self.world_objects.push(go);
         self.world_objects.len() - 1   // simple handle for now
     }

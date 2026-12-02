@@ -26,14 +26,15 @@ pub struct Window {
 
 impl Window {
     pub fn render(&self, pixel_data: Vec<u8>, width: u32, height: u32, padded_bytes_per_row: u32) {
-        self.event_tx
-            .send(WindowCommand::PresentFrame {
-                data: pixel_data,
-                width,
-                height,
-                padded_bytes_per_row,
-            })
-            .expect("Window thread has exited");
+        if let Err(e) = self.event_tx.send(WindowCommand::PresentFrame {
+            data: pixel_data,
+            width,
+            height,
+            padded_bytes_per_row,
+        }) {
+            eprintln!("Window thread has exited: {e}");
+            return;
+        }
     }
 
     pub fn close(&self) {
