@@ -783,6 +783,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-game"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "feather-vr",
+ "rust-embed",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -812,6 +821,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "feather-vr"
+version = "0.1.0"
+dependencies = [
+ "android-activity",
+ "anyhow",
+ "bytemuck",
+ "ctrlc",
+ "futures-intrusive",
+ "glam 0.33.5",
+ "gltf",
+ "image",
+ "indite",
+ "msgbox",
+ "openxr",
+ "pollster",
+ "rapier3d",
+ "rust-embed",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]
@@ -3562,28 +3593,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vr-rust-game"
-version = "0.1.0"
-dependencies = [
- "android-activity",
- "anyhow",
- "bytemuck",
- "ctrlc",
- "futures-intrusive",
- "glam 0.33.5",
- "gltf",
- "image",
- "indite",
- "msgbox",
- "openxr",
- "pollster",
- "rapier3d",
- "rust-embed",
- "wgpu",
- "winit",
-]
 
 [[package]]
 name = "walkdir"

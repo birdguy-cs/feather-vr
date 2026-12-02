@@ -75,6 +75,8 @@ struct WindowInitInfo {
 struct WindowApp {
     state: Option<WindowThreadState>,
 
+    game_name: String,
+
     event_rx: Receiver<WindowCommand>,
     ready_tx: Sender<WindowInitInfo>,
 
@@ -92,7 +94,7 @@ impl ApplicationHandler for WindowApp {
             event_loop
                 .create_window(
                     WinitWindow::default_attributes()
-                        .with_title("Epic cool vr game")
+                        .with_title(self.game_name.as_str())
                         .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
                 )
                 .unwrap(),
@@ -519,7 +521,7 @@ impl ApplicationHandler for WindowApp {
     }
 }
 
-pub fn create_window() -> Window {
+pub fn create_window(game_name: String) -> Window {
     let (event_tx, event_rx) = mpsc::channel();
     let (ready_tx, ready_rx) = mpsc::channel();
 
@@ -534,6 +536,8 @@ pub fn create_window() -> Window {
 
         let mut app = WindowApp {
             state: None,
+
+            game_name,
 
             event_rx,
             ready_tx,

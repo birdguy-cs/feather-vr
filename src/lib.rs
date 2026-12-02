@@ -1,5 +1,3 @@
-#![windows_subsystem = "windows"]
-
 mod actions;
 mod math;
 mod rendering;
@@ -13,12 +11,28 @@ mod physics_manager;
 mod player;
 
 #[cfg(target_os = "android")]
-type AppHandle = android_activity::AndroidApp;
+pub type AppHandle = android_activity::AndroidApp;
 #[cfg(not(target_os = "android"))]
-type AppHandle = ();
+pub type AppHandle = ();
 
 use openxr::PlatformInfo;
-use world::World;
+
+pub use world::{World, GameObject, Body};
+pub use rendering::{RenderContext, Light};
+pub use models::Model;
+pub use glam::{Vec3, Vec2};
+pub use openxr::{Session, Vulkan};
+
+// Game implements this and the engine owns everything and gives it to u
+pub trait Game {
+    fn name(&self) -> &str { "Example Game" }
+    fn init(&mut self, _world: &mut World, _render_context: &mut RenderContext) {}
+    fn update(&mut self, _world: &mut World, _session: &Session<Vulkan>) {}
+}
+
+pub mod prelude {
+    pub use crate::{run, Game, World, RenderContext, Model, Vec3, Vec2, Light, GameObject, Session, Vulkan, Body, AppHandle};
+}
 
 use std::{
     sync::{
@@ -30,17 +44,14 @@ use std::{
 
 use anyhow::{Error};
 
-use crate::rendering::{RenderContext, create_depth_buffer};
+use crate::rendering::create_depth_buffer;
 
 const VIEW_TYPE: openxr::ViewConfigurationType = openxr::ViewConfigurationType::PRIMARY_STEREO;
 
 const VIEW_COUNT: u32 = 2;
 
-#[cfg(not(target_os = "android"))]
-pub fn main() -> Result<(), Error> { run(()) }
-
 #[allow(unused_variables)]
-pub fn run(app: AppHandle) -> Result<(), Error> {
+pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
     #[cfg(target_os = "android")]
     let mut android_state = AndroidState::default();
     #[cfg(target_os = "android")]
@@ -68,7 +79,7 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
     let xr_entry = unsafe { openxr::Entry::load(&platform_info) }
         .expect("Couldn't load libopenxr_loader.so");
 
-    let xr_instance = create_openxr_instance(&xr_entry, &platform_info)?;
+    let xr_instance = create_openxr_instance(&xr_entry, &platform_info, game.name())?;
     let _debug_utils = indite::DebugUtils::new(&xr_entry, &xr_instance);
 
     // Request a form factor from the device (HMD, Handheld, etc.)
@@ -102,13 +113,13 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
     let mut session_running = false;
 
     // Create the game world and the window
-    let ground_mat = render_context.load_material("grass-3937-in-architextures.jpg");
-
-    let mut game_world = World::new(&render_context.device, ground_mat, actions::create_action_set(&xr_instance, &session_bundle.session));
+    let mut game_world = World::new(&render_context.device, actions::create_action_set(&xr_instance, &session_bundle.session));
     #[cfg(not(target_os = "android"))]
-    let window: Option<window::Window> = Some(window::create_window());
+    let window: Option<window::Window> = Some(window::create_window(game.name().to_string()));
     #[cfg(target_os = "android")]
     let window: Option<String> = None;
+
+    game.init(&mut game_world, &mut render_context);
 
     loop {
         if !handle_ctrlc(&ctrlc_request_exit, &session_bundle.session) {
@@ -143,8 +154,9 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
-    
-        game_world.tick(&session_bundle.session);
+
+        game_world.tick();
+        game.update(&mut game_world, &session_bundle.session);
 
         rendering::render_frame(
             environment_blend_mode,
@@ -164,7 +176,7 @@ pub fn run(app: AppHandle) -> Result<(), Error> {
     Ok(())
 }
 
-fn create_openxr_instance(xr_entry: &openxr::Entry, platform_info: &dyn openxr::PlatformInfo) -> Result<openxr::Instance, Error> {
+fn create_openxr_instance(xr_entry: &openxr::Entry, platform_info: &dyn openxr::PlatformInfo, game_name: &str) -> Result<openxr::Instance, Error> {
     // OpenXR will fail to initialize if we ask for an extension that OpenXR can't provide! So we
     // need to check all our extensions before initializing OpenXR with them. Note that even if the
     // extension is present, it's still possible you may not be able to use it. For example: the
@@ -206,7 +218,7 @@ fn create_openxr_instance(xr_entry: &openxr::Entry, platform_info: &dyn openxr::
     let xr_instance = xr_entry
         .create_instance(
             &openxr::ApplicationInfo {
-                application_name: "Epic cool vr game",
+                application_name: game_name,
                 application_version: 0,
                 engine_name: "FVR engine",
                 engine_version: 0,
@@ -299,15 +311,6 @@ fn handle_instance_events(
 
 // Oculus / OpenXR support
 #[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
-fn android_main(app: android_activity::AndroidApp) {
-    unsafe { std::env::set_var("RUST_BACKTRACE", "1"); }
-    if let Err(e) = run(app) {
-        eprintln!("Game crashed: {e:?}");
-    }
-}
-
-#[cfg(target_os = "android")]
 fn pump_android(app: &android_activity::AndroidApp, timeout: Duration, state: &mut AndroidState) {
     use android_activity::{InputStatus, MainEvent, PollEvent};
 
@@ -336,6 +339,3 @@ fn pump_android(app: &android_activity::AndroidApp, timeout: Duration, state: &m
 #[cfg(target_os = "android")]
 #[derive(Default)]
 struct AndroidState { resumed: bool, has_window: bool, destroy: bool }
-
-#[cfg(target_os = "android")]
-fn main() {}

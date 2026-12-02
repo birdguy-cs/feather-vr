@@ -67,6 +67,7 @@ pub struct Mesh {
 }
 
 impl Model {
+    // Load from engine's embedded assets
     pub fn load(
         device: &wgpu::Device,
         path: &str,
@@ -76,6 +77,39 @@ impl Model {
     
         let (document, buffers, _images) =
             gltf::import_slice(asset.data.as_ref())
+                .context("Failed to import embedded GLB")?;
+
+        let mut meshes = Vec::new();
+
+        for scene in document.scenes() {
+            for node in scene.nodes() {
+                Self::load_node(
+                    device,
+                    &buffers,
+                    node,
+                    &mut meshes,
+                )?;
+            }
+        }
+
+        Ok(Self {
+            meshes,
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+            colour_shift: Vec3::new(0.8, 0.8, 0.8),
+            uv_scale: Vec2::ONE,
+        })
+    }
+
+    // Load raw bytes provided by game
+    pub fn load_bytes(
+        device: &wgpu::Device,
+        bytes: &[u8],
+    ) -> Result<Self> {
+    
+        let (document, buffers, _images) =
+            gltf::import_slice(bytes)
                 .context("Failed to import embedded GLB")?;
 
         let mut meshes = Vec::new();

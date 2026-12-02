@@ -29,7 +29,7 @@ impl Player {
         }
     }
 
-    fn to_world(&self, pos: Vec3, rot: Quat) -> (Vec3, Quat) {
+    pub fn to_world(&self, pos: Vec3, rot: Quat) -> (Vec3, Quat) {
         (self.position + self.rotation * pos, self.rotation * rot)
     }
 
@@ -44,7 +44,6 @@ impl Player {
         self.position = head_world - self.rotation * self.head_position;
     }
 
-    // TODO: Actual player body physics
     pub fn update(&mut self, physics_manager: &mut PhysicsManager, hands: &XRHands, delta: f32) {
         // Move first
         self.turn(hands.right_controls.thumbstick.x);

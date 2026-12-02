@@ -1,7 +1,10 @@
 [package]
-name = "vr-rust-game"
+name = "feather-vr"
 version = "0.1.0"
 edition = "2024"
+
+[workspace]
+members = ["example-game"]
 
 [dependencies]
 glam = { version = "0.33.5", features = ["bytemuck"] }
@@ -22,60 +25,6 @@ openxr = { version = "0.22", features = ["static"] }
 msgbox = "0.7.0"
 winit = "0.30.13"
 
-# Just like ignore the .dll / .so made by this
-[lib]
-path = "src/main.rs"
-crate-type = ["cdylib"]
-
-[[bin]]
-name = "vr-rust-game"
-path = "src/main.rs"
-
-# Oculus / OpenXR support
-[package.metadata.android.signing.release]
-path = "/home/birdguy/.android/debug.keystore"
-keystore_password = "android"
-key_alias = "androiddebugkey"
-key_password = "android"
-
 [target.'cfg(target_os = "android")'.dependencies]
 openxr = { version = "0.22", features = ["loaded"] }
 android-activity = { version = "0.6.1", features = ["native-activity"] }
-
-[package.metadata.android]
-package = "com.birdguy.vrrustgame"
-apk_name = "vr-rust-game"
-build_targets = ["aarch64-linux-android"]
-min_sdk_version = 29
-target_sdk_version = 32
-runtime_libs = "android/libs"
-
-[[package.metadata.android.uses_feature]]
-name = "android.hardware.vr.headtracking"
-required = true
-version = 1
-
-[[package.metadata.android.uses_feature]]
-name = "android.hardware.vulkan.level"
-required = true
-version = 1
-
-[[package.metadata.android.uses_permission]]
-name = "org.khronos.openxr.permission.OPENXR"
-[[package.metadata.android.uses_permission]]
-name = "org.khronos.openxr.permission.OPENXR_SYSTEM"
-
-[[package.metadata.android.application.meta_data]]
-name = "com.oculus.supportedDevices"
-value = "all"
-
-[package.metadata.android.application.activity]
-config_changes = "density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
-
-[[package.metadata.android.application.activity.intent_filter]]
-actions = ["android.intent.action.MAIN"]
-categories = [
-  "android.intent.category.LAUNCHER",
-  "com.oculus.intent.category.VR",
-  "org.khronos.openxr.intent.category.IMMERSIVE_HMD",
-]

@@ -179,6 +179,19 @@ impl RenderContext {
             &self.sampler,
         ))
     }
+
+    pub fn load_material_bytes(&self, bytes: &[u8]) -> Arc<wgpu::BindGroup> {
+        let img = image::load_from_memory(bytes).expect("Failed to open texture").to_rgba8();
+        let (w, h) = img.dimensions();
+
+        let view = create_texture_rgba8(&self.device, &self.queue, w, h, &img);
+        Arc::new(create_material_bind_group(
+            &self.device,
+            &self.material_layout,
+            &view,
+            &self.sampler,
+        ))
+    }
 }
 
 #[derive(Clone)]

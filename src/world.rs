@@ -1,10 +1,11 @@
-use std::sync::Arc;
-use glam::{Vec2, Vec3};
-use openxr::{Session, Vulkan};
-use wgpu::{BindGroup, Device};
+use glam::Vec3;
+use wgpu::Device;
 use std::time::Instant;
 
 use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::Player, rendering::Light};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Body { Dynamic, Static }
 
 pub struct GameObject {
     pub model: Model,
@@ -26,63 +27,32 @@ impl GameObject {
 
 // The current scene basically
 pub struct World {
-    physics_manager: PhysicsManager,
-    models: Vec<Model>, // All this vec is used for is giving the renderer models when rendering
+    pub physics_manager: PhysicsManager,
+    pub models: Vec<Model>, // All this vec is used for is giving the renderer models when rendering
     pub hands: XRHands,
     pub headset_on: bool,
-    headset_on_last: bool,
+    pub headset_on_last: bool,
     pub player: Player,
     pub actions: ActionSetBundle,
     pub lighting: Vec<(u32, Light)>,
-    time: f32,
-    world_objects: Vec<GameObject>,
-    last_tick: Instant,
+    pub time: f32,
+    pub world_objects: Vec<GameObject>,
+    pub last_tick: Instant,
 }
 
 impl World {
-    pub fn new(device: &Device, ground_texture: Arc<BindGroup>, actions: ActionSetBundle) -> World {
-        let mut sphere = Model::load(&device, "sphere.glb").expect("Couldn't load sphere model");
-        let mut cube = Model::load(&device, "cube.glb").expect("Couldn't load cube model");
+    pub fn new(device: &Device, actions: ActionSetBundle) -> World {
+        // Create the world
+        let mut physics_manager = PhysicsManager::new();
+
         let mut left_hand_model = Model::load(&device, "sphere.glb").expect("Couldn't load left hand model");
         let mut right_hand_model = Model::load(&device, "sphere.glb").expect("Couldn't load right hand model");
-        let mut test_model = Model::load(&device, "gun.glb").expect("Couldn't load test model");
 
         left_hand_model.scale = Vec3::new(0.05, 0.05, 0.05);
         right_hand_model.scale = Vec3::new(0.05, 0.05, 0.05);
 
-        let mut physics_manager = PhysicsManager::new();
-        let mut world_objects = Vec::new();
-        let mut lighting = Vec::new();
-
-        sphere.scale = Vec3::new(0.5, 0.5, 0.5);
-        sphere.position = Vec3::new(0.0, 20.0, 0.0);
-        cube.scale = Vec3::new(100.0, 0.1, 100.0);
-
-        test_model.scale = Vec3::new(0.05, 0.05, 0.05);
-        test_model.position = Vec3::new(0.0, 2.0, 5.0);
-
-        let test_sphere = GameObject::new(sphere.clone(), &mut physics_manager, false);
-        let test_sphere2 = GameObject::new(sphere.clone(), &mut physics_manager, false);
-        let test_object = GameObject::new(test_model.clone(), &mut physics_manager, true);
-
-        // Hands
         let left_hand = GameObject::new(left_hand_model, &mut physics_manager, true);
         let right_hand = GameObject::new(right_hand_model, &mut physics_manager, true);
-
-        // Create ground
-        let mut ground_cube = cube.clone();
-
-        ground_cube.set_mat(ground_texture);
-        ground_cube.uv_scale = Vec2::new(100.0, 100.0);
-
-        let ground = GameObject::new(ground_cube, &mut physics_manager, true);
-
-        world_objects.push(test_sphere);
-        world_objects.push(test_sphere2);
-        world_objects.push(test_object);
-        world_objects.push(ground);
-
-        lighting.push((0, Light { position: [0.0, 5.0, 0.0], colour: [0.0, 0.0, 1.0], radius: 10.0, brightness: 100.0}));
 
         let world = World {
             physics_manager,
@@ -92,8 +62,8 @@ impl World {
             headset_on_last: true,
             player: Player::new(left_hand, right_hand),
             actions,
-            lighting,
-            world_objects,
+            lighting: Vec::new(),
+            world_objects: Vec::new(),
             time: 0.0,
             last_tick: Instant::now(),
         };
@@ -101,21 +71,13 @@ impl World {
         world
     }
 
-    pub fn tick(&mut self, session: &Session<Vulkan>) {
+    pub fn tick(&mut self) {
         // Deltatime
         let now = Instant::now();
         let delta = (now - self.last_tick).as_secs_f32();
         self.last_tick = now;
 
         self.time += delta;
-
-        // The light is gay
-        if let Some((_, light)) = self.lighting.iter_mut().find(|(id, _)| *id == 0) {
-            light.colour = rainbow(self.time);
-        }
-
-        if self.hands.left_controls.touchpad { self.actions.rumble(session, true,  40.0,  40); }
-        if self.hands.right_controls.touchpad { self.actions.rumble(session, false, 40.0, 40); }
 
         self.player.update(&mut self.physics_manager, &self.hands, delta);
 
@@ -136,6 +98,18 @@ impl World {
         self.headset_on_last = self.headset_on;
     }
 
+    pub fn spawn(&mut self, model: Model, body: Body) -> usize {
+        let kinematic = matches!(body, Body::Static);
+        let go = GameObject::new(model, &mut self.physics_manager, kinematic);
+        self.world_objects.push(go);
+        self.world_objects.len() - 1   // simple handle for now
+    }
+
+    pub fn add_light(&mut self, position: [f32; 3], colour: [f32; 3], radius: f32, brightness: f32) {
+        let id = self.lighting.len() as u32;
+        self.lighting.push((id, Light { position, colour, radius, brightness }));
+    }
+
     pub fn get_world(&self) -> Vec<&Model> {
         let mut world = self.models.iter().collect::<Vec<_>>();
         world.push(&self.player.left_hand.model);
@@ -147,14 +121,4 @@ impl World {
 
         world
     }
-}
-
-fn rainbow(t: f32) -> [f32; 3] {
-    use std::f32::consts::TAU;
-
-    [
-        0.5 + 0.5 * t.sin(),
-        0.5 + 0.5 * (t + TAU / 3.0).sin(),        // 120°
-        0.5 + 0.5 * (t + 2.0 * TAU / 3.0).sin(),  // 240°
-    ]
 }
