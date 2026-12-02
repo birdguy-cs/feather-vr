@@ -1,4 +1,4 @@
-use vr_rust_game_engine::prelude::*;
+use feather_vr::prelude::*;
 
 struct MyGame;
 
@@ -64,7 +64,7 @@ fn main() { // Dont use AppHandle from the game engine, Rust will complain
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-fn android_main(app: vr_rust_game_engine::AppHandle) {
+fn android_main(app: feather_vr::AppHandle) {
     unsafe { std::env::set_var("RUST_BACKTRACE", "1"); }
     if let Err(e) = run(app, MyGame) {
         eprintln!("Game crashed: {e:?}");
