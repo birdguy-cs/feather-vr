@@ -1,5 +1,6 @@
 # Feather VR Engine
 ![Feather VR logo](assets/logo.svg)
+
 A simple VR game engine made in the rust programming language made to be feather light.
 
 Code is partially based on the indite example w/ some help from AI.
