@@ -928,7 +928,6 @@ fn rasterize_svg(svg_bytes: &[u8], target_px: u32) -> (Vec<u8>, u32, u32) {
     let mut pixmap = tiny_skia::Pixmap::new(w, h).unwrap();
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
 
-    image::save_buffer("logo_debug.png", &pixmap.clone().take(), w, h, image::ColorType::Rgba8).unwrap();
     // Tiny-skia output is *premultiplied* RGBA8
     (pixmap.take(), w, h)
 }
