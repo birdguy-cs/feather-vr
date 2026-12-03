@@ -16,7 +16,7 @@ impl Game for MyGame {
     }
 
     fn boot_logo(&self) -> BootLogo {
-        BootLogo::Engine
+        BootLogo::default()
     }
 
     fn init(&mut self, world: &mut World, render_context: &mut RenderContext) {

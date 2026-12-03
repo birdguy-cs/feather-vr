@@ -41,15 +41,32 @@ pub use glam::{Vec3, Vec2, Quat, EulerRot};
 pub use openxr::{Session, Vulkan};
 pub use actions::*;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub enum BootLogo {
-    #[default]
-    Engine,
+    Engine {
+        time: f32,
+    },
     Custom {
+        time: f32,
         svg: Cow<'static, [u8]>,
         scale: f32,
     },
     Disabled,
+}
+
+impl Default for BootLogo {
+    fn default() -> Self {
+        BootLogo::Engine { time: 5.0 }
+    }
+}
+
+impl BootLogo {
+    pub fn time(&self) -> Option<f32> {
+        match self {
+            BootLogo::Engine { time } | BootLogo::Custom { time, .. } => Some(*time),
+            BootLogo::Disabled => None,
+        }
+    }
 }
 
 // Game implements this and the engine owns everything and gives it to u
@@ -58,7 +75,7 @@ pub trait Game {
     fn name(&self) -> &str { "Example Game" }
     fn init(&mut self, _world: &mut World, _render_context: &mut RenderContext) {}
     fn update(&mut self, _world: &mut World, _session: &Session<Vulkan>) {}
-    fn boot_logo(&self) -> BootLogo { BootLogo::Engine }
+    fn boot_logo(&self) -> BootLogo { BootLogo::default() }
 }
 
 pub mod prelude {
@@ -164,7 +181,7 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
     // Bootlogo shit
     let boot_logo = render_context.create_boot_logo(&game.boot_logo());
     let mut boot_logo_index: Option<usize> = None;
-    let mut boot_logo_time: f32 = 0.0;
+    let mut boot_logo_time = game.boot_logo().time().unwrap_or(0.0);
     let mut last_tick = Instant::now();
     
     if let Some(boot_logo) = boot_logo {
@@ -173,8 +190,6 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
     
         boot_logo_index = Some(game_world.models.len());
         game_world.models.push(logo);
-
-        boot_logo_time = 10.0;
     }
 
     loop {

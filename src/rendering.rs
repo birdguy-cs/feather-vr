@@ -203,7 +203,7 @@ impl RenderContext {
     pub fn create_boot_logo(&self, decision: &BootLogo) -> Option<Arc<wgpu::BindGroup>> {
         let svg: &[u8] = match decision {
             BootLogo::Disabled => return None,
-            BootLogo::Engine => ENGINE_LOGO,
+            BootLogo::Engine { .. } => ENGINE_LOGO,
             BootLogo::Custom { svg, .. } => svg,
         };
     
