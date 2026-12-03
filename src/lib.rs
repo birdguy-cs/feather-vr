@@ -15,8 +15,23 @@ pub type AppHandle = android_activity::AndroidApp;
 #[cfg(not(target_os = "android"))]
 pub type AppHandle = ();
 
+use glam::Vec4;
 use openxr::PlatformInfo;
 
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+    borrow::Cow,
+};
+
+use anyhow::Error;
+
+use crate::rendering::create_depth_buffer;
+
+// What is provided to games
 pub use world::{World, GameObject, Body};
 pub use player::Player;
 pub use physics_manager::PhysicsManager;
@@ -26,12 +41,24 @@ pub use glam::{Vec3, Vec2, Quat, EulerRot};
 pub use openxr::{Session, Vulkan};
 pub use actions::*;
 
+#[derive(Debug, Clone, Default)]
+pub enum BootLogo {
+    #[default]
+    Engine,
+    Custom {
+        svg: Cow<'static, [u8]>,
+        scale: f32,
+    },
+    Disabled,
+}
+
 // Game implements this and the engine owns everything and gives it to u
 pub trait Game {
     fn player_stats(&self) -> (Vec3, f32, f32) { (Vec3::new(0.0, 3.0, 0.0), 0.5, 0.1) }    // Player origin, height, radius
     fn name(&self) -> &str { "Example Game" }
     fn init(&mut self, _world: &mut World, _render_context: &mut RenderContext) {}
     fn update(&mut self, _world: &mut World, _session: &Session<Vulkan>) {}
+    fn boot_logo(&self) -> BootLogo { BootLogo::Engine }
 }
 
 pub mod prelude {
@@ -54,20 +81,9 @@ pub mod prelude {
         PhysicsManager,
         XRHands,
         EulerRot,
+        BootLogo,
     };
 }
-
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::Duration,
-};
-
-use anyhow::{Error};
-
-use crate::rendering::create_depth_buffer;
 
 const VIEW_TYPE: openxr::ViewConfigurationType = openxr::ViewConfigurationType::PRIMARY_STEREO;
 
@@ -145,6 +161,22 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
 
     game.init(&mut game_world, &mut render_context);
 
+    // Bootlogo shit
+    let boot_logo = render_context.create_boot_logo(&game.boot_logo());
+    let mut boot_logo_index: Option<usize> = None;
+    let mut boot_logo_time: f32 = 0.0;
+    let mut last_tick = Instant::now();
+    
+    if let Some(boot_logo) = boot_logo {
+        let mut logo = Model::load(&render_context.device, "plane.glb").expect("Couldn't load plane model");
+        logo.set_mat(boot_logo);
+    
+        boot_logo_index = Some(game_world.models.len());
+        game_world.models.push(logo);
+
+        boot_logo_time = 10.0;
+    }
+
     loop {
         if !handle_ctrlc(&ctrlc_request_exit, &session_bundle.session) {
             break;
@@ -179,8 +211,37 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
             continue;
         }
 
-        game.update(&mut game_world, &session_bundle.session);
-        game_world.tick();
+        // Handle deltatime
+        let now = Instant::now();
+        game_world.delta = (now - last_tick).as_secs_f32();
+        last_tick = now;
+
+        if boot_logo_time <= 0.0 {
+            game.update(&mut game_world, &session_bundle.session);
+            game_world.tick();
+        } else {
+            boot_logo_time -= game_world.delta;
+        
+            if let Some(bl_index) = boot_logo_index {
+                if boot_logo_time <= 0.0 {
+                    game_world.models.remove(bl_index);
+                    boot_logo_index = None;
+                } else {
+                    let look = game_world.player.look();
+                    let forward = look * Vec3::NEG_Z;
+        
+                    let logo = &mut game_world.models[bl_index];
+
+                    let logo_colour = boot_logo_time.clamp(0.0, 1.0);
+
+                    // Or just set opacity, i havnt really decided as opacity doesnt work properly rn
+                    logo.colour_shift = Vec4::new(logo_colour, logo_colour, logo_colour, 1.0);
+
+                    logo.position = game_world.player.head_world() + forward * 2.0;
+                    logo.rotation = look * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+                }
+            }
+        }
 
         rendering::render_frame(
             environment_blend_mode,

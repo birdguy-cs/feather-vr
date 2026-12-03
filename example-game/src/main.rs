@@ -15,6 +15,10 @@ impl Game for MyGame {
         "Example Game"
     }
 
+    fn boot_logo(&self) -> BootLogo {
+        BootLogo::Engine
+    }
+
     fn init(&mut self, world: &mut World, render_context: &mut RenderContext) {
         println!("Init, world has {} objects!", world.get_world().len());
 

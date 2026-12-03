@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3, Vec4};
 use anyhow::{Context, Result};
 use wgpu::{util::DeviceExt, BindGroup};
 use rust_embed::Embed;
@@ -51,7 +51,7 @@ pub struct Model {
     pub position: Vec3,
     pub rotation: Quat,
     pub scale: Vec3,
-    pub colour_shift: Vec3,
+    pub colour_shift: Vec4,
     pub uv_scale: Vec2,
 }
 
@@ -97,7 +97,7 @@ impl Model {
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
             scale: Vec3::ONE,
-            colour_shift: Vec3::new(0.8, 0.8, 0.8),
+            colour_shift: Vec4::new(0.8, 0.8, 0.8, 1.0),
             uv_scale: Vec2::ONE,
         })
     }
@@ -130,7 +130,7 @@ impl Model {
             position: Vec3::ZERO,
             rotation: Quat::IDENTITY,
             scale: Vec3::ONE,
-            colour_shift: Vec3::new(0.8, 0.8, 0.8),
+            colour_shift: Vec4::new(0.8, 0.8, 0.8, 1.0),
             uv_scale: Vec2::ONE,
         })
     }

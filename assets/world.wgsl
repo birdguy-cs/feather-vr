@@ -23,6 +23,7 @@ struct VertexOutput {
     @location(1) uv: vec2<f32>,
     @location(2) colour_shift: vec3<f32>,
     @location(3) world_position: vec3<f32>,
+    @location(4) opacity: f32,
 }
 
 @group(0) @binding(0) var<uniform> u_data: UniformData;
@@ -45,6 +46,7 @@ fn vs_main(
     output.normal = normalize((u_data.model * vec4<f32>(normal, 0.0)).xyz);
     output.uv = uv * u_data.uv_scale.xy;
     output.colour_shift = u_data.colour_shift.xyz;
+    output.opacity = u_data.colour_shift.w;
     return output;
 }
 
@@ -58,9 +60,14 @@ fn attenuation(dist: f32, radius: f32) -> f32 {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let normal = normalize(input.normal);
-    let base_color = textureSample(t_diffuse, s_diffuse, input.uv).rgb * input.colour_shift;
+    let tex = textureSample(t_diffuse, s_diffuse, input.uv);
+    let base_color = tex.rgb * input.colour_shift;
+    let alpha = tex.a * input.opacity;
 
-    // Ambient + your existing sun
+    // Skip nearly invisible pixels
+    if (alpha < 0.01) { discard; }
+
+    // Ambient + existing sun
     let sun_direction = normalize(vec3<f32>(1.0, 1.0, 1.0));
     let sun = max(dot(normal, sun_direction), 0.0) * 0.8;
     var lighting = vec3<f32>(0.2 + sun);

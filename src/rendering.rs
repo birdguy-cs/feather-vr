@@ -5,17 +5,21 @@ use std::{borrow::Cow, num::NonZero, sync::Arc};
 
 use anyhow::Context;
 use bytemuck::Zeroable;
-use glam::{Affine3A, Mat4, Quat, Vec2, Vec3};
+use glam::{Affine3A, Mat4, Quat, Vec2, Vec3, Vec4};
 use wgpu::{
-    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color, CommandBuffer, CommandEncoderDescriptor, Device, FragmentState, Instance, LoadOp, Operations, PipelineLayoutDescriptor, PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexState,
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color, CommandBuffer, CommandEncoderDescriptor, Device, FragmentState, Instance, LoadOp, Operations, PipelineLayoutDescriptor, PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexState, util::DeviceExt,
 };
 
+use resvg::{tiny_skia, usvg};
+
 use crate::{
-    HandControls, VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
+    BootLogo, HandControls, VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
 };
 
 #[cfg(not(target_os = "android"))]
 use crate::window::Window;
+
+const ENGINE_LOGO: &[u8] = include_bytes!("../assets/logo.svg");
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -194,6 +198,24 @@ impl RenderContext {
             &view,
             &self.sampler,
         ))
+    }
+
+    pub fn create_boot_logo(&self, decision: &BootLogo) -> Option<Arc<wgpu::BindGroup>> {
+        let svg: &[u8] = match decision {
+            BootLogo::Disabled => return None,
+            BootLogo::Engine => ENGINE_LOGO,
+            BootLogo::Custom { svg, .. } => svg,
+        };
+    
+        let (pixels, w, h) = rasterize_svg(svg, 1024);
+    
+        let view = create_texture_rgba8(&self.device, &self.queue, w, h, &pixels);
+        Some(Arc::new(create_material_bind_group(
+            &self.device,
+            &self.material_layout,
+            &view,
+            &self.sampler,
+        )))
     }
 }
 
@@ -800,7 +822,7 @@ fn write_uniform_buffer(
     xr_views: &[openxr::View],
     model: Mat4,
     uv_scale: Vec2,
-    colour_shift: Vec3,
+    colour_shift: Vec4,
     camera_pos: Vec3,
     lights: &Vec<Light>,
 ) {
@@ -814,7 +836,7 @@ fn write_uniform_buffer(
         light_count: 0,
         _padding: [0; 3],
         lights: [Light::zeroed(); 64],
-        colour_shift: [colour_shift.x, colour_shift.y, colour_shift.z, 0.0],
+        colour_shift: [colour_shift.x, colour_shift.y, colour_shift.z, colour_shift.w],
     };
 
     fill_closest_lights(&mut data, &lights, camera_pos);
@@ -892,4 +914,21 @@ fn fill_closest_lights(data: &mut UniformData, lights: &[Light], point: Vec3) {
         data.lights[i] = *sorted[i];
     }
     data.light_count = n as u32;
+}
+
+fn rasterize_svg(svg_bytes: &[u8], target_px: u32) -> (Vec<u8>, u32, u32) {
+    let tree = usvg::Tree::from_data(svg_bytes, &usvg::Options::default())
+        .expect("invalid SVG");
+
+    let size = tree.size();
+    let scale = target_px as f32 / size.width().max(size.height());
+    let w = (size.width() * scale).ceil() as u32;
+    let h = (size.height() * scale).ceil() as u32;
+
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).unwrap();
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+
+    image::save_buffer("logo_debug.png", &pixmap.clone().take(), w, h, image::ColorType::Rgba8).unwrap();
+    // Tiny-skia output is *premultiplied* RGBA8
+    (pixmap.take(), w, h)
 }

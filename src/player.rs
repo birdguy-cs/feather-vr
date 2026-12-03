@@ -45,6 +45,10 @@ impl Player {
         self.rig_origin + self.rig_yaw * self.stage_head.0
     }
 
+    pub fn look(&self) -> Quat {
+        self.rig_yaw * self.stage_head.1
+    }
+
     pub fn look_yaw(&self) -> Quat {
         self.rig_yaw * Self::fix_y_rotation(self.stage_head.1)
     }

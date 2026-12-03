@@ -1,6 +1,5 @@
 use glam::{Quat, Vec3};
 use wgpu::Device;
-use std::time::Instant;
 
 use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
 
@@ -35,9 +34,8 @@ pub struct World {
     pub player: Player,
     pub actions: ActionSetBundle,
     pub lighting: Vec<(u32, Light)>,
-    pub time: f32,
     pub world_objects: Vec<GameObject>,
-    pub last_tick: Instant,
+    pub time: f32,
     pub delta: f32,
 }
 
@@ -71,7 +69,6 @@ impl World {
             lighting: Vec::new(),
             world_objects: Vec::new(),
             time: 0.0,
-            last_tick: Instant::now(),
             delta: 0.0,
         };
 
@@ -79,11 +76,6 @@ impl World {
     }
 
     pub fn tick(&mut self) {
-        // Deltatime
-        let now = Instant::now();
-        self.delta = (now - self.last_tick).as_secs_f32();
-        self.last_tick = now;
-
         self.time += self.delta;
 
         self.physics_manager.physics_tick();
