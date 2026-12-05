@@ -1,7 +1,7 @@
 use glam::{Quat, Vec3};
 use wgpu::Device;
 
-use crate::{actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
+use crate::{Sound, SoundManager, actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Body { Dynamic, Static }
@@ -26,17 +26,26 @@ impl GameObject {
 
 // The current scene basically
 pub struct World {
+    // Everything physical
     pub physics_manager: PhysicsManager,
+    pub sound_manager: SoundManager,
     pub models: Vec<Model>, // All this vec is used for is giving the renderer models when rendering
+    pub lighting: Vec<(u32, Light)>,
+    pub world_objects: Vec<GameObject>,
+
+    // Player
     pub hands: XRHands,
     pub headset_on: bool,
     pub headset_on_last: bool,
     pub player: Player,
     pub actions: ActionSetBundle,
-    pub lighting: Vec<(u32, Light)>,
-    pub world_objects: Vec<GameObject>,
+
+    // Timing
     pub time: f32,
     pub delta: f32,
+
+    // Settings
+    pub world_volume: f32,
 }
 
 impl World {
@@ -60,6 +69,7 @@ impl World {
 
         let world = World {
             physics_manager,
+            sound_manager: SoundManager::new(),
             models: Vec::new(),
             hands: XRHands::new(),
             headset_on: true,
@@ -70,6 +80,7 @@ impl World {
             world_objects: Vec::new(),
             time: 0.0,
             delta: 0.0,
+            world_volume: 1.0,
         };
 
         world
@@ -95,6 +106,8 @@ impl World {
             println!("Headset is {}", if self.headset_on {"on"} else {"off"});
         }
         self.headset_on_last = self.headset_on;
+
+        self.sound_manager.update_sounds(self.player.head_world(), self.player.look(), self.world_volume);
     }
 
     pub fn spawn(&mut self, model: Model, body: Body, layer: usize, ignored_layers: Vec<usize>) -> usize {
@@ -107,6 +120,10 @@ impl World {
     pub fn add_light(&mut self, position: [f32; 3], colour: [f32; 3], radius: f32, brightness: f32) {
         let id = self.lighting.len() as u32;
         self.lighting.push((id, Light { position, colour, radius, brightness }));
+    }
+
+    pub fn play_sound(&mut self, sound: &Sound, volume: f32, position: Vec3, loop_sound: bool) -> Option<u64> {
+        self.sound_manager.play_sound(self.world_volume, volume, sound, position, loop_sound)
     }
 
     pub fn get_world(&self) -> Vec<&Model> {

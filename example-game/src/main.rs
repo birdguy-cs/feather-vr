@@ -1,9 +1,12 @@
 mod player;
 use crate::player::*;
 
-use feather_vr::prelude::*;
+use feather_vr::{Sound, prelude::*};
 
-struct MyGame;
+struct MyGame {
+    radio_object: usize,
+    radio_sound: Option<u64>,
+}
 
 impl Game for MyGame {
     // Player origin, height, radius
@@ -56,14 +59,16 @@ impl Game for MyGame {
         table.position = Vec3::new(0.0, 5.0, 10.0);
         table.scale = Vec3::new(0.25, 0.5, 0.25);
 
-        radio.position = Vec3::new(0.0, 5.5, 10.0);
+        let radio_position = Vec3::new(0.0, 5.5, 10.0);
+
+        radio.position = radio_position;
         radio.scale = Vec3::new(0.25, 0.25, 0.25);
 
         bottle.position = Vec3::new(0.0, 6.0, 10.0);
         bottle.scale = Vec3::new(0.05, 0.05, 0.05);
 
         world.spawn(table, Body::Dynamic, 0, Vec::new());
-        world.spawn(radio, Body::Dynamic, 0, Vec::new());
+        self.radio_object = world.spawn(radio, Body::Dynamic, 0, Vec::new());
         world.spawn(bottle, Body::Dynamic, 0, Vec::new());
 
         // Borb
@@ -102,6 +107,11 @@ impl Game for MyGame {
 
         // Id = 1
         world.add_light([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 10.0, 100.0);
+
+        // Guys its almost Christmas
+        let sound = Sound::from_static(include_bytes!("../assets/Vince Guaraldi Trio - Christmas Time Is Here (Vocal) [4PzetPqepXA].mp3"));
+
+        self.radio_sound = world.play_sound(&sound, 1.0, radio_position, true);
     }
 
     fn update(&mut self, world: &mut World, session: &Session<Vulkan>) {
@@ -125,6 +135,17 @@ impl Game for MyGame {
         }
 
         control_player(&mut world.player, &mut world.physics_manager, &world.hands, world.delta);
+
+        // Its so fucking dirty but works, engine should handle this through some sorta system or wtv
+        if let Some(song_id) = self.radio_sound {
+            if let Some(christmas_song) = world.sound_manager.playing_sounds.iter_mut().find(|s| s.id == song_id) {
+                if let Some(radio) = world.world_objects.get(self.radio_object) {
+                    if let Some(position) = world.physics_manager.get_rigid_pos_rot(radio.physics_object.rigidbody) {
+                        christmas_song.world_position = position.0;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -141,14 +162,14 @@ fn rainbow(t: f32) -> [f32; 3] {
 
 #[cfg(not(target_os = "android"))]
 fn main() { // Dont use AppHandle from the game engine, Rust will complain
-    run((), MyGame).unwrap();
+    run((), MyGame { radio_object: 0, radio_sound: None }).unwrap();
 }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: feather_vr::AppHandle) {
     unsafe { std::env::set_var("RUST_BACKTRACE", "1"); }
-    if let Err(e) = run(app, MyGame) {
+    if let Err(e) = run(app, MyGame { radio_object: 0, radio_sound: None }) {
         eprintln!("Game crashed: {e:?}");
     }
 }
