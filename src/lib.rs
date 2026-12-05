@@ -101,6 +101,7 @@ pub mod prelude {
         XRHands,
         EulerRot,
         BootLogo,
+        Sound,
     };
 }
 

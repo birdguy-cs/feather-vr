@@ -1,7 +1,7 @@
 mod player;
 use crate::player::*;
 
-use feather_vr::{Sound, prelude::*};
+use feather_vr::{prelude::*};
 
 struct MyGame {
     radio_object: usize,
