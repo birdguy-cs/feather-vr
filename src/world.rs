@@ -1,7 +1,8 @@
+use fontdue::Font;
 use glam::{Quat, Vec3};
 use wgpu::Device;
 
-use crate::{Sound, SoundManager, actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
+use crate::{RenderContext, Sound, SoundManager, actions::{ActionSetBundle, XRHands}, models::Model, physics_manager::{PhysicsManager, PhysicsObject}, player::{self, Player}, rendering::Light};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Body { Dynamic, Static }
@@ -13,7 +14,11 @@ pub struct GameObject {
 
 impl GameObject {
     pub fn new(model: Model, physics_manager: &mut PhysicsManager, layer: usize, ignored_layers: Vec<usize>, kinematic: bool) -> GameObject {
-        let physics_object = physics_manager.create_new_object(model.position, model.rotation.xyz(), layer, ignored_layers, kinematic, model.clone());
+        let physics_object = physics_manager.create_new_object(
+            model.position,
+            model.rotation.to_scaled_axis(),
+            layer, ignored_layers, kinematic, model.clone(),
+        );
 
         let go = GameObject {
             model,
@@ -115,6 +120,18 @@ impl World {
         let go = GameObject::new(model, &mut self.physics_manager, layer, ignored_layers, kinematic);
         self.world_objects.push(go);
         self.world_objects.len() - 1   // simple handle for now
+    }
+
+    pub fn create_text(&mut self, render_context: &RenderContext, text: &str, position: Vec3, rotation: Quat, size: Vec3, colour: Vec3, font: Option<&Font>, px_size: f32, layer: usize) {
+        let mut text_model = Model::load(&render_context.device, "plane.glb").expect("Couldn't load plane");
+    
+        text_model.position = position;
+        text_model.rotation = rotation;
+        text_model.scale = Vec3::new(1.0, 1.0, 0.5) * size; // Remove stretching of text
+    
+        text_model.set_mat(render_context.create_text_mat(text, colour, font, px_size));
+    
+        self.spawn(text_model, Body::Static, layer, Vec::new());
     }
 
     pub fn add_light(&mut self, position: [f32; 3], colour: [f32; 3], radius: f32, brightness: f32) {

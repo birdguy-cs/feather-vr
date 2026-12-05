@@ -1,6 +1,12 @@
 pub const NEAR: f32 = 0.025;
 pub const FAR: f32 = 100.0;
 
+const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/abel/abel-regular.ttf");
+
+use fontdue::{
+    layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle},
+    Font, FontSettings,
+};
 use std::{borrow::Cow, num::NonZero, sync::Arc};
 
 use anyhow::Context;
@@ -10,7 +16,7 @@ use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color, CommandBuffer, CommandEncoderDescriptor, Device, FragmentState, Instance, LoadOp, Operations, PipelineLayoutDescriptor, PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexState, util::DeviceExt,
 };
 
-use resvg::{tiny_skia, usvg};
+use resvg::{tiny_skia, usvg::{self}};
 
 use crate::{
     BootLogo, HandControls, VIEW_TYPE, actions::self, math, models::{Assets, Model}, session::SessionBundle, world::World,
@@ -216,6 +222,77 @@ impl RenderContext {
             &view,
             &self.sampler,
         )))
+    }
+
+    pub fn create_text_mat(
+        &self,
+        text: &str,
+        colour: Vec3,
+        font: Option<&Font>,
+        px_size: f32,
+    ) -> Arc<wgpu::BindGroup> {
+        // Use the provided Font reference, or parse the default fallback font
+        let fallback_font;
+        let active_font = match font {
+            Some(f) => f,
+            None => {
+                fallback_font = Font::from_bytes(DEFAULT_FONT_BYTES, FontSettings::default())
+                    .expect("Failed to parse default font");
+                &fallback_font
+            }
+        };
+    
+        let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
+        layout.reset(&LayoutSettings::default());
+        layout.append(&[active_font], &TextStyle::new(text, px_size, 0));
+    
+        let glyphs = layout.glyphs();
+        let width = glyphs
+            .iter()
+            .map(|g| g.x as u32 + g.width as u32)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let height = glyphs
+            .iter()
+            .map(|g| g.y as u32 + g.height as u32)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+    
+        // Raw RGBA8 pixel buffer (4 bytes per pixel, initialized to transparent black)
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+
+        let to_u8 = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let [r, g, b] = [to_u8(colour.x), to_u8(colour.y), to_u8(colour.z)];
+
+        for glyph in glyphs {
+            let (metrics, bitmap) = active_font.rasterize_config(glyph.key);
+            for row in 0..metrics.height {
+                for col in 0..metrics.width {
+                    let alpha = bitmap[row * metrics.width + col];
+                    if alpha > 0 {
+                        let px = glyph.x as u32 + col as u32;
+                        let py = glyph.y as u32 + row as u32;
+                        if px < width && py < height {
+                            let idx = ((py * width + px) * 4) as usize;
+                            pixels[idx]     = r; // R
+                            pixels[idx + 1] = g; // G
+                            pixels[idx + 2] = b; // B
+                            pixels[idx + 3] = pixels[idx + 3].max(alpha); // A
+                        }
+                    }
+                }
+            }
+        }
+    
+        let view = create_texture_rgba8(&self.device, &self.queue, width, height, &pixels);
+        Arc::new(create_material_bind_group(
+            &self.device,
+            &self.material_layout,
+            &view,
+            &self.sampler,
+        ))
     }
 }
 

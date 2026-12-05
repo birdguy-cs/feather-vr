@@ -1,4 +1,6 @@
 mod player;
+use std::f32::consts::PI;
+
 use crate::player::*;
 
 use feather_vr::{prelude::*};
@@ -112,6 +114,19 @@ impl Game for MyGame {
         let sound = Sound::from_static(include_bytes!("../assets/Vince Guaraldi Trio - Christmas Time Is Here (Vocal) [4PzetPqepXA].mp3"));
 
         self.radio_sound = world.play_sound(&sound, 1.0, radio_position, true);
+
+        // Text rendering
+        world.create_text(
+            render_context,
+            "TEST test 123 !@#",
+            Vec3::new(10.0, 5.0, 10.0),
+            Quat::from_rotation_x(PI),
+            Vec3::ONE,
+            Vec3::ONE,
+            None,
+            35.0,
+            0,
+        );
     }
 
     fn update(&mut self, world: &mut World, session: &Session<Vulkan>) {
