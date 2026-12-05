@@ -24,14 +24,23 @@ impl Game for MyGame {
 
         let ground_material = render_context.load_material_bytes(include_bytes!("../assets/grass-3937-in-architextures.jpg"));
 
-        // Sphere and cube built in, gun is not
+        // Sphere and cube built in, gun and other stuff is not
         let mut sphere = Model::load(&render_context.device, "sphere.glb").expect("Couldn't load sphere");
         let mut cube   = Model::load(&render_context.device, "cube.glb").expect("Couldn't load cube");
         let mut gun    = Model::load_bytes(&render_context.device, include_bytes!("../assets/gun.glb")).expect("Couldn't load gun");
 
+        // Thank you Minty
+        let mut table  = Model::load_bytes(&render_context.device, include_bytes!("../assets/Example-game Bad table.glb")).expect("Couldn't load table");
+        let mut radio  = Model::load_bytes(&render_context.device, include_bytes!("../assets/Example-game bad radio.glb")).expect("Couldn't load radio");
+        let mut bottle = Model::load_bytes(&render_context.device, include_bytes!("../assets/Example-game bad bottle.glb")).expect("Couldn't load bottle");
+
+        // borb
+        let mut birb = Model::load_bytes(&render_context.device, include_bytes!("../assets/birb.glb")).expect("Couldn't load bottle");
+
         // Test sphere and test model loading
         sphere.scale = Vec3::new(0.5, 0.5, 0.5);
         sphere.position = Vec3::new(0.0, 20.0, 0.0);
+
         gun.scale = Vec3::new(0.05, 0.025, 0.05);
         gun.position = Vec3::new(0.0, 2.0, 5.0);
 
@@ -42,6 +51,29 @@ impl Game for MyGame {
         world.spawn(sphere.clone(), Body::Dynamic, 3, sphere_ignorance.clone());
         world.spawn(sphere, Body::Dynamic, 3, sphere_ignorance.clone());
         world.spawn(gun, Body::Static, 0, Vec::new());
+
+        // Thank you Minty
+        table.position = Vec3::new(0.0, 5.0, 10.0);
+        table.scale = Vec3::new(0.25, 0.5, 0.25);
+
+        radio.position = Vec3::new(0.0, 5.5, 10.0);
+        radio.scale = Vec3::new(0.25, 0.25, 0.25);
+
+        bottle.position = Vec3::new(0.0, 6.0, 10.0);
+        bottle.scale = Vec3::new(0.05, 0.05, 0.05);
+
+        world.spawn(table, Body::Dynamic, 0, Vec::new());
+        world.spawn(radio, Body::Dynamic, 0, Vec::new());
+        world.spawn(bottle, Body::Dynamic, 0, Vec::new());
+
+        // Borb
+        birb.position = Vec3::new(10.0, 4.0, 2.5);
+        birb.scale = Vec3::new(0.5, 0.5, 0.5);
+
+        let boib = render_context.load_material_bytes(include_bytes!("../assets/COLOR_PALLET_.png"));
+        birb.set_mat(boib);
+
+        world.spawn(birb, Body::Dynamic, 0, Vec::new());
 
         // Movement test pillars
         cube.scale = Vec3::new(1.0, 2.0, 1.0);

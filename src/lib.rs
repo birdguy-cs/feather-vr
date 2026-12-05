@@ -9,6 +9,7 @@ mod window;
 mod logging;
 mod physics_manager;
 mod player;
+mod sound;
 
 #[cfg(target_os = "android")]
 pub type AppHandle = android_activity::AndroidApp;
@@ -40,6 +41,7 @@ pub use models::Model;
 pub use glam::{Vec3, Vec2, Quat, EulerRot};
 pub use openxr::{Session, Vulkan};
 pub use actions::*;
+pub use sound::*;
 
 #[derive(Debug, Clone)]
 pub enum BootLogo {
@@ -176,7 +178,7 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
     #[cfg(target_os = "android")]
     let window: Option<String> = None;
 
-    game.init(&mut game_world, &mut render_context);
+    let mut initialized = false;
 
     // Bootlogo shit
     let boot_logo = render_context.create_boot_logo(&game.boot_logo());
@@ -231,12 +233,19 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
         game_world.delta = (now - last_tick).as_secs_f32();
         last_tick = now;
 
+        if !initialized && boot_logo_time <= 0.0 {
+            game.init(&mut game_world, &mut render_context);
+            initialized = true;
+        }
+
         if boot_logo_time <= 0.0 {
-            game.update(&mut game_world, &session_bundle.session);
-            game_world.tick();
+            if initialized {
+                game.update(&mut game_world, &session_bundle.session);
+                game_world.tick();
+            }
         } else {
             boot_logo_time -= game_world.delta;
-        
+
             if let Some(bl_index) = boot_logo_index {
                 if boot_logo_time <= 0.0 {
                     game_world.models.remove(bl_index);
@@ -247,9 +256,10 @@ pub fn run(app: AppHandle, mut game: impl Game) -> Result<(), Error> {
         
                     let logo = &mut game_world.models[bl_index];
 
-                    let logo_colour = boot_logo_time.clamp(0.0, 1.0);
+                    // We subtract 1 from the boot logo time cause it looks really strange otherwise and I dont know why but it works and looks nice
+                    let logo_colour = ((boot_logo_time - 1.0) / 4.0).clamp(0.0, 1.0);
 
-                    // Or just set opacity, i havnt really decided as opacity doesnt work properly rn
+                    // Shift the colour of the logo to fade to black (if i decide to fix oppacity use that too!)
                     logo.colour_shift = Vec4::new(logo_colour, logo_colour, logo_colour, 1.0);
 
                     logo.position = game_world.player.head_world() + forward * 2.0;
