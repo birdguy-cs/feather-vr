@@ -561,7 +561,14 @@ pub fn render_frame(
         hand_pos.right_controls = HandControls::new();
     }
 
-    world.hands = hand_pos;        
+    if hand_pos.right_position != Vec3::ZERO {
+        hand_pos.right_position = world.player.stage_head.0;
+    }
+    if hand_pos.left_position != Vec3::ZERO {
+        hand_pos.left_position = world.player.stage_head.0;
+    }
+
+    world.hands = hand_pos;
 
     let models = world.get_world();
 
